@@ -292,14 +292,15 @@ export default async function AdminTasksPage({ searchParams }: PageProps) {
   const canCreate = await can(session.user.id, "tasks.create");
   const canEdit = await can(session.user.id, "tasks.edit");
   const canDelete = await can(session.user.id, "tasks.delete");
-  const [sequentialOn, canEditSettings] = await Promise.all([
+  const [sequentialOn, canEditSettings, canArrange] = await Promise.all([
     getSetting<boolean>("tasks.sequential_unlock", false),
     can(session.user.id, "settings.edit"),
+    can(session.user.id, "tasks.edit"),
   ]);
 
   return (
     <div className="space-y-8">
-      <SequentialUnlockToggle initial={sequentialOn === true} canEdit={canEditSettings} />
+      <SequentialUnlockToggle initial={sequentialOn === true} canEdit={canEditSettings} canArrange={canArrange} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

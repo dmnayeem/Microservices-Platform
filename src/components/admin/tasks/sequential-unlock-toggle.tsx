@@ -1,17 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { ListOrdered, Loader2 } from "lucide-react";
+import { ArrowDownUp, ListOrdered, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { TaskOrderEditor } from "./task-order-editor";
 
 /**
  * "One task at a time, per category" — the `tasks.sequential_unlock` switch,
  * on the task page where admins look for it (it also lives in Settings).
  * Order inside a category follows each task's Sequence Order.
  */
-export function SequentialUnlockToggle({ initial, canEdit }: { initial: boolean; canEdit: boolean }) {
+export function SequentialUnlockToggle({
+  initial,
+  canEdit,
+  canArrange = false,
+}: {
+  initial: boolean;
+  canEdit: boolean;
+  /** tasks.edit — may drag tasks into order (TaskOrderEditor). */
+  canArrange?: boolean;
+}) {
   const [on, setOn] = useState(initial);
+  const [arranging, setArranging] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const flip = async () => {
@@ -61,6 +72,17 @@ export function SequentialUnlockToggle({ initial, canEdit }: { initial: boolean;
         {busy && <Loader2 className="h-4 w-4 animate-spin" />}
         {on ? "On" : "Off"}
       </button>
+      {canArrange && (
+        <button
+          type="button"
+          onClick={() => setArranging(true)}
+          className="inline-flex items-center gap-2 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-4 py-1.5 text-sm font-semibold text-indigo-200 hover:bg-indigo-500/20"
+        >
+          <ArrowDownUp className="h-4 w-4" />
+          Arrange order
+        </button>
+      )}
+      {arranging && <TaskOrderEditor onClose={() => setArranging(false)} />}
     </div>
   );
 }
