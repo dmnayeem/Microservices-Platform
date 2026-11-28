@@ -159,6 +159,37 @@ export function resolveTaskTypeBucket(taskType: string): string {
   return taskType;
 }
 
+/** Whether a mission item is about TASKS (as opposed to feed, invites, games…). */
+export function isTaskMissionItem(taskType: string): boolean {
+  const b = resolveTaskTypeBucket(taskType);
+  return TASK_TYPE_VALUES.has(b as TaskType) || b === "BOARD" || b === "ANY_TASK";
+}
+
+/**
+ * The daily mission as the member's task allowance for one task bucket.
+ *
+ * - A mission with no task items at all (only feed / invites / games) says
+ *   nothing about tasks, so it doesn't limit them.
+ * - Otherwise the task needs its own item or an "Any tasks" item with room
+ *   left; either one open is enough.
+ */
+export async function missionTaskAllowance(
+  userId: string,
+  mission: ActiveMission | null,
+  bucket: string
+): Promise<"ok" | "not_in_mission" | "done"> {
+  if (!mission || mission.items.length === 0) return "ok";
+  const taskItems = mission.items.filter((it) => isTaskMissionItem(it.taskType));
+  if (taskItems.length === 0) return "ok";
+  const own = taskItems.find((it) => resolveTaskTypeBucket(it.taskType) === bucket);
+  const any = taskItems.find((it) => it.taskType === "ANY_TASK");
+  if (!own && !any) return "not_in_mission";
+  const counts = await buildDailyProgress(userId, mission.items);
+  const ownOpen = !!own && (counts[bucket] ?? 0) < own.targetCount;
+  const anyOpen = !!any && (counts.ANY_TASK ?? 0) < any.targetCount;
+  return ownOpen || anyOpen ? "ok" : "done";
+}
+
 /** SOCIAL_LIKE → LIKE_GIVEN ; SOCIAL_POST → POST_CREATED ; etc. */
 function socialBucketToLogAction(bucket: string): string | null {
   if (!bucket.startsWith("SOCIAL_")) return null;
@@ -173,6 +204,53 @@ function socialBucketToLogAction(bucket: string): string | null {
     return `${tail}_GIVEN`;
   }
   return null;
+}
+
+/**
+ * Invited friends who became ACTIVE since `since`: a verified account that has
+ * claimed a daily reward AND started a task (opened one — a TaskSubmission row
+ * exists). The moment it counts is whichever of the two firsts came later, so
+ * each friend counts on exactly one day, ever.
+ */
+async function countReferralsActivatedSince(userId: string, since: Date): Promise<number> {
+  const CHECKIN = { startsWith: "daily_2" };
+  // Only friends who did one of the two today can have become active today.
+  const candidates = await prisma.user.findMany({
+    where: {
+      referredById: userId,
+      emailVerified: { not: null },
+      OR: [
+        { transactions: { some: { reference: CHECKIN, createdAt: { gte: since } } } },
+        { taskSubmissions: { some: { createdAt: { gte: since } } } },
+      ],
+    },
+    select: { id: true },
+    take: 500,
+  });
+  if (candidates.length === 0) return 0;
+  const ids = candidates.map((c) => c.id);
+  type FirstAt = { userId: string; _min: { createdAt: Date | null } };
+  const [checkins, starts] = (await Promise.all([
+    prisma.transaction.groupBy({
+      by: ["userId"],
+      where: { userId: { in: ids }, reference: CHECKIN },
+      _min: { createdAt: true },
+    }),
+    prisma.taskSubmission.groupBy({
+      by: ["userId"],
+      where: { userId: { in: ids } },
+      _min: { createdAt: true },
+    }),
+  ])) as unknown as [FirstAt[], FirstAt[]];
+  const firstStart = new Map(starts.map((s) => [s.userId, s._min.createdAt]));
+  let n = 0;
+  for (const c of checkins) {
+    const a = c._min.createdAt;
+    const b = firstStart.get(c.userId);
+    if (!a || !b) continue;
+    if ((a > b ? a : b) >= since) n++;
+  }
+  return n;
 }
 
 export async function buildDailyProgress(
@@ -196,6 +274,7 @@ export async function buildDailyProgress(
   });
 
   const countByType: Record<string, number> = {};
+  let anyTask = 0;
   for (const s of submissions) {
     // A task that lives inside a board counts for NOTHING on its own.
     //
@@ -211,7 +290,9 @@ export async function buildDailyProgress(
     if (s.task.boardId) continue;
     const t = s.task.type;
     countByType[t] = (countByType[t] ?? 0) + 1;
+    anyTask++;
   }
+  countByType.ANY_TASK = anyTask;
 
   // Source 2: platform activity that has its own table. Each query only runs
   // when a mission item actually asks for that type — a mission with no
@@ -253,6 +334,32 @@ export async function buildDailyProgress(
         emailVerified: { not: null, gte: todayStart },
       },
     });
+  }
+  if (wanted.has("DAILY_CHECKIN")) {
+    // The daily reward writes one EARNING row per local day, reference
+    // `daily_<YYYY-MM-DD>` (api/daily-reward). "daily_2" keeps out the
+    // `daily_mission_…` / `daily_referral_…` rows.
+    const n = await prisma.transaction.count({
+      where: { userId, reference: { startsWith: "daily_2" }, createdAt: { gte: todayStart } },
+    });
+    countByType.DAILY_CHECKIN = Math.min(n, 1);
+  }
+  if (wanted.has("QUIZ_GAME")) {
+    countByType.QUIZ_GAME = await prisma.quizAttempt.count({
+      where: { userId, completedAt: { gte: todayStart } },
+    });
+  }
+  if (wanted.has("FOLLOW_USER")) {
+    // Distinct people, organic follows only (an admin boost isn't the member's work).
+    const rows = await prisma.follow.findMany({
+      where: { followerId: userId, createdAt: { gte: todayStart }, boostBatchId: null },
+      select: { followingId: true },
+      distinct: ["followingId"],
+    });
+    countByType.FOLLOW_USER = rows.length;
+  }
+  if (wanted.has("REFERRAL_ACTIVE")) {
+    countByType.REFERRAL_ACTIVE = await countReferralsActivatedSince(userId, todayStart);
   }
   if (wanted.has("COURSE_LESSON")) {
     countByType.COURSE_LESSON = await prisma.courseLessonProgress.count({

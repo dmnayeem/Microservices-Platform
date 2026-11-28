@@ -24,6 +24,8 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   MISSION_TASK_TYPES,
+  MISSION_TYPE_GROUPS,
+  MISSION_QUICK_ADD,
   TYPE_LABEL,
   TYPE_HINT,
 } from "@/lib/mission-labels";
@@ -35,11 +37,10 @@ import {
 
 // The type list lives in src/lib/mission-labels.ts — this file used to keep a
 // fourth copy of it.
-const TASK_TYPES = MISSION_TASK_TYPES;
 
 const PACKAGE_TIERS = ["FREE", "STARTER", "PRO", "ELITE", "VIP"] as const;
 type PackageTier = (typeof PACKAGE_TIERS)[number];
-type TaskType = (typeof TASK_TYPES)[number];
+type TaskType = (typeof MISSION_TASK_TYPES)[number];
 
 const TIER_COLOR: Record<PackageTier, string> = {
   FREE: "bg-slate-500/10 text-slate-300 border-slate-500/30",
@@ -349,11 +350,18 @@ export function DailyMissionsClient({ initial, canManage }: Props) {
     }
   };
 
-  const addItem = () => {
+  const addItem = (preset?: { taskType: TaskType; target: number }) => {
     if (!modal) return;
     setModal({
       ...modal,
-      items: [...modal.items, { ...EMPTY_ITEM, order: modal.items.length }],
+      items: [
+        ...modal.items,
+        {
+          ...EMPTY_ITEM,
+          ...(preset ? { taskType: preset.taskType, targetCount: preset.target } : {}),
+          order: modal.items.length,
+        },
+      ],
     });
   };
 
@@ -851,12 +859,32 @@ export function DailyMissionsClient({ initial, canManage }: Props) {
                   </h3>
                   <button
                     type="button"
-                    onClick={addItem}
+                    onClick={() => addItem()}
                     className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-800 text-white text-xs rounded-lg hover:bg-slate-700"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Item
                   </button>
+                </div>
+                {/* One click per common goal; the count can be changed after. */}
+                <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-slate-500">Quick add:</span>
+                  {MISSION_QUICK_ADD.map((q) => {
+                    const has = modal.items.some((it) => it.taskType === q.taskType);
+                    return (
+                      <button
+                        key={q.taskType}
+                        type="button"
+                        disabled={has}
+                        title={has ? "Already in this mission" : TYPE_LABEL[q.taskType]}
+                        onClick={() => addItem({ taskType: q.taskType, target: q.target })}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-indigo-500 hover:text-white disabled:opacity-35"
+                      >
+                        <Plus className="w-3 h-3" />
+                        {q.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="space-y-3">
@@ -890,10 +918,14 @@ export function DailyMissionsClient({ initial, canManage }: Props) {
                             }
                             className={inp}
                           >
-                            {TASK_TYPES.map((t) => (
-                              <option key={t} value={t} className="bg-slate-900">
-                                {TYPE_LABEL[t] ?? t}
-                              </option>
+                            {MISSION_TYPE_GROUPS.map((g) => (
+                              <optgroup key={g.label} label={g.label} className="bg-slate-900">
+                                {g.types.map((t) => (
+                                  <option key={t} value={t} className="bg-slate-900">
+                                    {TYPE_LABEL[t] ?? t}
+                                  </option>
+                                ))}
+                              </optgroup>
                             ))}
                           </select>
                           {/* The counting rule, stated where the choice is made.

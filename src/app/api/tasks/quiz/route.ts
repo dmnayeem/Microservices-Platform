@@ -22,8 +22,7 @@ import {
 } from "@/lib/task-visibility";
 import {
   getActiveMissionForUser,
-  buildDailyProgress,
-  resolveTaskTypeBucket,
+  missionTaskAllowance,
 } from "@/lib/daily-mission-progress";
 import {
   coerceQuizQuestions,
@@ -343,11 +342,9 @@ export async function POST(request: NextRequest) {
     // Daily-mission cap — quizzes count against the mission's QUIZ target
     // (mirrors /api/tasks/[id]/start so this alt path can't bypass it).
     const mission = await getActiveMissionForUser(session.user.id);
-    if (mission && mission.items.length > 0) {
-      const item = mission.items.find(
-        (it) => resolveTaskTypeBucket(it.taskType) === "QUIZ"
-      );
-      if (!item) {
+    {
+      const allowance = await missionTaskAllowance(session.user.id, mission, "QUIZ");
+      if (allowance === "not_in_mission") {
         return NextResponse.json(
           {
             error:
@@ -357,8 +354,7 @@ export async function POST(request: NextRequest) {
           { status: 403 }
         );
       }
-      const countByType = await buildDailyProgress(session.user.id, mission.items);
-      if ((countByType["QUIZ"] ?? 0) >= item.targetCount) {
+      if (allowance === "done") {
         return NextResponse.json(
           {
             error:

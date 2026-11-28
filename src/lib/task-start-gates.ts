@@ -12,7 +12,7 @@ import { getEffectivePackage } from "@/lib/packages";
 import { checkAndNoteVpn, getVpnSettings } from "@/lib/vpn";
 import {
   getActiveMissionForUser,
-  buildDailyProgress,
+  missionTaskAllowance,
   resolveTaskTypeBucket,
 } from "@/lib/daily-mission-progress";
 
@@ -159,12 +159,10 @@ export async function taskStartPlanGate(
   // allowance. A type not in the mission, or one whose target is already met,
   // is upgrade-gated. Only applies when an active qualifying mission exists.
   const mission = await getActiveMissionForUser(userId);
-  if (mission && mission.items.length > 0) {
+  {
     const bucket = task.boardId ? "BOARD" : resolveTaskTypeBucket(task.type);
-    const item = mission.items.find(
-      (it) => resolveTaskTypeBucket(it.taskType) === bucket
-    );
-    if (!item) {
+    const allowance = await missionTaskAllowance(userId, mission, bucket);
+    if (allowance === "not_in_mission") {
       return NextResponse.json(
         {
           error:
@@ -174,11 +172,7 @@ export async function taskStartPlanGate(
         { status: 403 }
       );
     }
-    const countByType = await buildDailyProgress(
-      userId,
-      mission.items
-    );
-    if ((countByType[bucket] ?? 0) >= item.targetCount) {
+    if (allowance === "done") {
       return NextResponse.json(
         {
           error: `You've finished today's ${task.type.toLowerCase()} tasks in your daily mission. Upgrade your plan for more.`,

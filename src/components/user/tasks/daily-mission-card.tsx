@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Flame, Gift } from "lucide-react";
 import { pts } from "@/lib/utils";
+import { TYPE_LABEL, TYPE_TO_ROUTE } from "@/lib/mission-labels";
 
 /**
  * Top of /tasks: today's Daily Mission — how far along it is, what is left,
@@ -30,7 +31,7 @@ type Today = {
   claimedToday?: boolean;
 };
 
-const TYPE_LABEL: Record<string, string> = {
+const TASK_NOUN: Record<string, string> = {
   VIDEO: "Video",
   ARTICLE: "Article",
   SOCIAL: "Social",
@@ -42,6 +43,17 @@ const TYPE_LABEL: Record<string, string> = {
   PROXY: "Proxy",
   MANUAL: "Manual",
 };
+
+/** "Complete 3 video tasks" for a task kind; the goal's own label otherwise
+ *  ("Like posts ×5", "Invite a friend who gets started"). */
+function itemText(it: Pick<Item, "taskType" | "targetCount" | "description">): string {
+  if (it.description) return it.description;
+  const noun = TASK_NOUN[it.taskType];
+  if (noun) return `Complete ${it.targetCount} ${noun.toLowerCase()} task${it.targetCount === 1 ? "" : "s"}`;
+  if (it.taskType === "ANY_TASK") return `Complete ${it.targetCount} task${it.targetCount === 1 ? "" : "s"}`;
+  const label = TYPE_LABEL[it.taskType] ?? it.taskType.toLowerCase();
+  return it.targetCount > 1 ? `${label} ×${it.targetCount}` : label;
+}
 
 /** Today's work per category, from the hub's summary — for the no-mission card. */
 export type TodayPlan = {
@@ -86,7 +98,8 @@ export function DailyMissionCard({
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const left = items.filter((i) => !i.done);
   const next = left[0];
-  const startHref = (next && hrefForType(next.taskType)) || "/daily-mission";
+  const linkFor = (t: string) => hrefForType(t) ?? TYPE_TO_ROUTE[t] ?? null;
+  const startHref = (next && linkFor(next.taskType)) || "/daily-mission";
   const finished = data.progress?.allDone ?? false;
 
   return (
@@ -121,7 +134,7 @@ export function DailyMissionCard({
       {items.length > 0 && (
         <ul className="mt-3 space-y-1.5">
           {items.map((it) => {
-            const href = hrefForType(it.taskType);
+            const href = linkFor(it.taskType);
             const row = (
               <>
                 <span
@@ -135,7 +148,7 @@ export function DailyMissionCard({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={it.done ? "block truncate text-sm text-orange-100/60 line-through" : "block truncate text-sm font-semibold text-white"}>
-                    {it.description || `Complete ${it.targetCount} ${TYPE_LABEL[it.taskType] ?? it.taskType.toLowerCase()} task${it.targetCount === 1 ? "" : "s"}`}
+                    {itemText(it)}
                   </span>
                   <span className="block text-xs text-orange-100/70">
                     {it.completedToday}/{it.targetCount} done
@@ -170,7 +183,9 @@ export function DailyMissionCard({
             ? "Mission done — see you tomorrow"
             : "Claim your mission reward"
           : next
-            ? `Start: ${TYPE_LABEL[next.taskType] ?? next.taskType.toLowerCase()} tasks`
+            ? TASK_NOUN[next.taskType]
+              ? `Start: ${TASK_NOUN[next.taskType].toLowerCase()} tasks`
+              : `Next: ${TYPE_LABEL[next.taskType] ?? "your mission"}`
             : "Open daily mission"}
         <ArrowRight className="h-4 w-4" />
       </Link>
