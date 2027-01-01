@@ -1581,6 +1581,15 @@ export const ADMIN_MODULES: AdminModule[] = [
     category: "SECURITY",
   },
   {
+    // Every member's feed post, with edit / delete. Same permission pair as
+    // the page's own guard and /api/admin/posts.
+    name: "All Posts",
+    href: "/admin/posts",
+    icon: "Newspaper",
+    permissions: ["social.moderate", "social.post"],
+    category: "COMMUNITY",
+  },
+  {
     name: "Lottery",
     href: "/admin/lottery",
     icon: "Ticket",

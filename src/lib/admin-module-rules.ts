@@ -251,6 +251,7 @@ export const API_MODULE_PREFIXES: Record<string, string> = {
   "/api/admin/events": "/admin/events",
   "/api/admin/contests": "/admin/contests",
   "/api/admin/feedback": "/admin/feedback",
+  "/api/admin/posts": "/admin/posts",
   "/api/admin/spotlight": "/admin/spotlight",
   "/api/admin/ambassadors": "/admin/ambassadors",
   "/api/admin/quizzes": "/admin/quizzes",
